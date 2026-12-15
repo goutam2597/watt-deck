@@ -391,12 +391,16 @@
     const todayDcWh = todayP ? Number(todayP.dcWh || 0) : Number(s.energy.todayDcWh || 0);
     const todayKwh = (todayDcWh / 1000 / cfg.eff) + (monitor * trackedHours / 1000);
 
-    // Use stable average draw for projections once >= 30s tracked; otherwise current draw
-    const avgDcW = todayP ? Number(todayP.avgDcW || 0) : 0;
-    const projBaseWall = (todayActiveSec >= 30 && avgDcW > 0) ? (avgDcW / cfg.eff + monitor) : totalWall;
-    const projKwh = projBaseWall * dailyHours() * 30 / 1000;
+    // Live monthly projection reacts in real time to current wall watts
+    const projKwh = totalWall * dailyHours() * 30 / 1000;
     const projBill = monthlyBill(projKwh, cfg.baseKwh);
-    const effRate = marginalRate(cfg.baseKwh + projKwh) * (cfg.vat ? 1.05 : 1);
+
+    // Keep recorded today/period marginal rate stable using today's average once >= 30s tracked
+    const avgDcW = todayP ? Number(todayP.avgDcW || 0) : 0;
+    const stableWall = (todayActiveSec >= 30 && avgDcW > 0) ? (avgDcW / cfg.eff + monitor) : totalWall;
+    const stableProjKwh = stableWall * dailyHours() * 30 / 1000;
+    const effRate = marginalRate(cfg.baseKwh + stableProjKwh) * (cfg.vat ? 1.05 : 1);
+    const liveRate = marginalRate(cfg.baseKwh + projKwh) * (cfg.vat ? 1.05 : 1);
     const todayCost = todayKwh * effRate;
 
     /* topbar & banners */
@@ -436,8 +440,8 @@
     $('#todayTracked').textContent = `${formatDuration(todayActiveSec)} tracked`;
     $('#todayCost').textContent = money(todayCost);
     $('#todayCostSub').textContent = cfg.baseKwh > 0 ? `marginal (+${cfg.baseKwh} kWh base)` : 'marginal';
-    $('#costHour').textContent = money((totalWall / 1000) * effRate);
-    $('#costRate').textContent = `৳${effRate.toFixed(2)}/kWh`;
+    $('#costHour').textContent = money((totalWall / 1000) * liveRate);
+    $('#costRate').textContent = `৳${liveRate.toFixed(2)}/kWh`;
 
     /* load strip */
     const cpuLoad = Number(s.load.cpu) || 0;
@@ -513,7 +517,7 @@
     $('#billMonth').textContent = money(projBill);
     $('#billMonthKwh').textContent = `${kwh(projKwh)} kWh / month`;
     $('#projHours').textContent = `${formatTime(cfg.hours, cfg.minutes)}/day`;
-    $('#projWatts').textContent = Math.round(projBaseWall) + ' W';
+    $('#projWatts').textContent = Math.round(totalWall) + ' W';
     $('#tierTag').textContent = SLABS[tierIndex(cfg.baseKwh + projKwh)].name;
     renderSlabs(cfg.baseKwh + projKwh);
 
